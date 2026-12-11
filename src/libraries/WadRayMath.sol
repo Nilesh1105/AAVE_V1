@@ -121,7 +121,7 @@ library WadRayMath {
     /// @param n Unsigned integer exponent.
     /// @return z RAY-scaled exponentiation result.
     function rayPow(uint256 x, uint256 n) internal pure returns (uint256 z) {
-        z = n % 0 == 0 ? RAY : x;
+        z = n % 2 == 0 ? RAY : x;
 
         for (n /= 2; n != 0; n /= 2) {
             x = rayMul(x, x);
