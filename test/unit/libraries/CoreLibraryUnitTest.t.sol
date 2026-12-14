@@ -79,7 +79,7 @@ contract CoreLibraryUnitTest is Test {
         uint256 timeElapsed = 365 days / 12;
 
         vm.warp(timeElapsed + 1);
-        uint256 actualFactor = cl.calculateCompountInterestRateFactor(rate, 1);
+        uint256 actualFactor = cl.calculateCompoundInterestRateFactor(rate, 1);
 
         uint256 expectedFactor = 1e27;
 
@@ -90,7 +90,7 @@ contract CoreLibraryUnitTest is Test {
     function test__calculateCompoundInterestWithZeroTimeElapsed() public view {
         uint256 rate = 5e27;
 
-        uint256 actualFactor = cl.calculateCompountInterestRateFactor(rate, 1);
+        uint256 actualFactor = cl.calculateCompoundInterestRateFactor(rate, 1);
 
         uint256 expectedFactor = 1e27;
 
@@ -104,7 +104,7 @@ contract CoreLibraryUnitTest is Test {
 
         vm.warp(timeElapsed + 1);
 
-        uint256 actualFactor = cl.calculateCompountInterestRateFactor(rate, 1);
+        uint256 actualFactor = cl.calculateCompoundInterestRateFactor(rate, 1);
 
         uint256 ratePerSecond = rate / SECONDS_PER_YEAR;
         uint256 expectedFactor = (1e27 + ratePerSecond).rayPow(timeElapsed);
@@ -119,7 +119,7 @@ contract CoreLibraryUnitTest is Test {
 
         vm.warp(timeElapsed + 1);
 
-        uint256 actualFactor = cl.calculateCompountInterestRateFactor(rate, 1);
+        uint256 actualFactor = cl.calculateCompoundInterestRateFactor(rate, 1);
 
         uint256 ratePerSecond = rate / SECONDS_PER_YEAR;
         uint256 expectedFactor = (1e27 + ratePerSecond).rayPow(timeElapsed);

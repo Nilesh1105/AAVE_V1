@@ -13,7 +13,7 @@ contract CoreLibraryHarness {
         return CoreLibrary.calculateLinearInterestRateFactor(_rate, _lastUpdateTimestamp);
     }
 
-    function calculateCompountInterestRateFactor(uint256 _rate, uint256 _lastUpdateTimestamp)
+    function calculateCompoundInterestRateFactor(uint256 _rate, uint256 _lastUpdateTimestamp)
         external
         view
         returns (uint256)
