@@ -2,7 +2,9 @@
 
 pragma solidity ^0.8.20;
 
+import {console} from "forge-std/console.sol";
 import {WadRayMath} from "./WadRayMath.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 library CoreLibrary {
     using WadRayMath for uint256;
@@ -79,7 +81,7 @@ library CoreLibrary {
     ////////////////////////////////////////
     //State Variables                     //
     ////////////////////////////////////////
-    uint40 internal constant SECONDS_IN_YEAR = 365 days;
+    uint256 internal constant SECONDS_PER_YEAR = 365 days;
 
     ////////////////////////////////////////
     //External & Public Functions         //
@@ -107,5 +109,39 @@ library CoreLibrary {
         _self.interestRateStrategyAddress = _interestRateStrategyAddress;
         _self.isActive = true;
         _self.isFreezed = false;
+    }
+
+    /// @notice Calculates the linear interest rate factor using simple interest.
+    /// @dev Calculates the elapsed time in years, represented in RAY precision,
+    ///      and applies the annual interest rate to obtain the linear interest factor.
+    /// @param _rate The annual interest rate, represented in RAY precision.
+    /// @param _lastUpdateTimestamp The timestamp of the last interest rate update.
+    /// @return The linear interest rate factor, represented in RAY precision.
+    function calculateLinearInterestRateFactor(uint256 _rate, uint256 _lastUpdateTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        uint256 timeDiff = block.timestamp - _lastUpdateTimestamp;
+        uint256 timeDelta = timeDiff.rayDiv(SECONDS_PER_YEAR);
+
+        return (WadRayMath.ray() + _rate.rayMul(timeDelta));
+    }
+
+    /// @notice Calculates the compound interest rate factor using per-second compounding.
+    /// @dev Divides the annual interest rate by the number of seconds in a year
+    ///      to obtain the per-second rate, then compounds it over the elapsed seconds.
+    /// @param _rate The annual interest rate, represented in RAY precision.
+    /// @param _lastUpdateTimestamp The timestamp of the last interest rate update.
+    /// @return The compound interest rate factor, represented in RAY precision.
+    function calculateCompoundInterestRateFactor(uint256 _rate, uint256 _lastUpdateTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        uint256 timeDiff = block.timestamp - _lastUpdateTimestamp;
+        uint256 ratePerSecond = _rate / SECONDS_PER_YEAR;
+
+        return ((WadRayMath.ray() + ratePerSecond).rayPow(timeDiff));
     }
 }
