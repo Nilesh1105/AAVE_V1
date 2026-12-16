@@ -2,8 +2,8 @@
 
 pragma solidity ^0.8.20;
 
-import {Test} from "forge-std/Test.sol";
-import {CoreLibraryHarness} from "./CoreLibraryHarness.t.sol";
+import {Test, console} from "forge-std/Test.sol";
+import {CoreLibrary, CoreLibraryHarness} from "./CoreLibraryHarness.t.sol";
 import {WadRayMath} from "../../../src/libraries/WadRayMath.sol";
 
 contract CoreLibraryUnitTest is Test {
@@ -125,5 +125,117 @@ contract CoreLibraryUnitTest is Test {
         uint256 expectedFactor = (1e27 + ratePerSecond).rayPow(timeElapsed);
 
         assertEq(expectedFactor, actualFactor);
+    }
+
+    ////////////////////////////////////////
+    //updateCumulativeIndexes             //
+    ////////////////////////////////////////
+    function test__updateCumulativeIndexesWorksFineAtInitialStage() public {
+        uint256 liquidityRate = 5e25;
+        uint256 variableBorrowRate = 9e25;
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.totalBorrowsStable = 100e18;
+        reserveData.totalBorrowsVariable = 120e18;
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = variableBorrowRate;
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 expectedLastLiquidityCumulativeIndex = cl.calculateLinearInterestRateFactor(
+                liquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastLiquidityCumulativeIndex);
+        uint256 expectedLastVariableBorrowCumulativeIndex = cl.calculateCompoundInterestRateFactor(
+                variableBorrowRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastVariableBorrowCumulativeIndex);
+
+        cl.updateCumulativeIndexes();
+
+        (uint256 actualLastLiquidityCumulativeIndex, uint256 actualLastVariableBorrowCumulativeIndex) =
+            cl.getCurrentIndexes();
+
+        assertEq(actualLastLiquidityCumulativeIndex, expectedLastLiquidityCumulativeIndex);
+        assertEq(actualLastVariableBorrowCumulativeIndex, expectedLastVariableBorrowCumulativeIndex);
+    }
+
+    function test__updateCumulativeIndexesWorksSuccessfullyForExistingLiquidityIndexes() public {
+        uint256 previousLiquidityIndex = 13e27;
+        uint256 previousBorrowLiquidityIndex = 11e27;
+        uint256 liquidityRate = 5e25;
+        uint256 variableBorrowRate = 9e25;
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = previousLiquidityIndex;
+        reserveData.lastVariableBorrowCumulativeIndex = previousBorrowLiquidityIndex;
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = variableBorrowRate;
+        reserveData.totalBorrowsStable = 500e18;
+        reserveData.totalBorrowsVariable = 560e18;
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+        assertEq(lastLiquidityCumulativeIndex, reserveData.lastLiquidityCumulativeIndex);
+        assertEq(lastVariableBorrowCumulativeIndex, reserveData.lastVariableBorrowCumulativeIndex);
+
+        uint256 expectedcumutaledLiquidityIndex = cl.calculateLinearInterestRateFactor(
+                reserveData.currentLiquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(lastLiquidityCumulativeIndex);
+        uint256 expectedVariableBorrowCumulativeIndex = cl.calculateCompoundInterestRateFactor(
+                reserveData.currentVariableBorrowRate, reserveData.lastUpdateTimestamp
+            ).rayMul(lastVariableBorrowCumulativeIndex);
+
+        cl.updateCumulativeIndexes();
+        (uint256 lastLiquidityCumulativeIndexAfter, uint256 lastVariableBorrowCumulativeIndexAfter) =
+            cl.getCurrentIndexes();
+
+        assertEq(expectedcumutaledLiquidityIndex, lastLiquidityCumulativeIndexAfter);
+        assertEq(expectedVariableBorrowCumulativeIndex, lastVariableBorrowCumulativeIndexAfter);
+    }
+
+    function test__updateCumulativeIndexesDoesNothingWhenTotalBorrowsIsZero() public {
+        uint256 liquidityRate = 5e25;
+        uint256 variableBorrowRate = 9e25;
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = variableBorrowRate;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        cl.updateCumulativeIndexes();
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+
+        assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
+        assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
+    }
+
+    function test__updateCumulativeIndexesDoesNothingWhenNoTimeElapsed() public {
+        uint256 liquidityRate = 5e25;
+        uint256 borrowRate = 9e25;
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = borrowRate;
+        reserveData.totalBorrowsStable = 100e18;
+        reserveData.totalBorrowsVariable = 80e18;
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(1);
+        cl.updateCumulativeIndexes();
+
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+
+        assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
+        assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
     }
 }

@@ -84,6 +84,30 @@ library CoreLibrary {
     uint256 internal constant SECONDS_PER_YEAR = 365 days;
 
     ////////////////////////////////////////
+    //Internal & Public Functions         //
+    ////////////////////////////////////////
+    /**
+     * @notice Updates the liquidity and variable borrow cumulative indexes.
+     * @dev Updates indexes only when the reserve has outstanding borrows.
+     *      Uses linear interest for liquidity and compound interest for variable borrows.
+     * @param _self The reserve data to update.
+     */
+    function updateCumulativeIndexes(ReserveData storage _self) internal {
+        uint256 totalBorrows = _self.totalBorrowsStable + _self.totalBorrowsVariable;
+
+        if (totalBorrows > 0) {
+            uint256 cumulatedLiquidityIndex =
+                calculateLinearInterestRateFactor(_self.currentLiquidityRate, _self.lastUpdateTimestamp);
+            _self.lastLiquidityCumulativeIndex = cumulatedLiquidityIndex.rayMul(_self.lastLiquidityCumulativeIndex);
+
+            uint256 cumulatedVariableBorrowIndex =
+                calculateCompoundInterestRateFactor(_self.currentVariableBorrowRate, _self.lastUpdateTimestamp);
+            _self.lastVariableBorrowCumulativeIndex =
+                cumulatedVariableBorrowIndex.rayMul(_self.lastVariableBorrowCumulativeIndex);
+        }
+    }
+
+    ////////////////////////////////////////
     //External & Public Functions         //
     ////////////////////////////////////////
     function init(
@@ -111,6 +135,9 @@ library CoreLibrary {
         _self.isFreezed = false;
     }
 
+    //////////////////////////////////////////////
+    //Internal & Private - View & Pure Functions//
+    //////////////////////////////////////////////
     /// @notice Calculates the linear interest rate factor using simple interest.
     /// @dev Calculates the elapsed time in years, represented in RAY precision,
     ///      and applies the annual interest rate to obtain the linear interest factor.
