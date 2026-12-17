@@ -301,4 +301,113 @@ contract CoreLibraryUnitTest is Test {
         assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
         assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
     }
+
+    ////////////////////////////////////////
+    //getNormalizedIncome                 //
+    ////////////////////////////////////////
+    function test__getNormalizedIncomeAfterWithInitialLiquidityIndexF(
+        uint256 currentLiquidityRate,
+        uint256 totalBorrowsStable
+    ) public {
+        if (currentLiquidityRate <= 5e25) {
+            currentLiquidityRate = 5e25;
+        }
+
+        if (totalBorrowsStable <= 1e18) {
+            totalBorrowsStable = 1e18;
+        }
+
+        currentLiquidityRate = bound(currentLiquidityRate, 5e25, 15e25);
+        totalBorrowsStable = bound(totalBorrowsStable, 1e18, 5000e18);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = currentLiquidityRate;
+        reserveData.totalBorrowsStable = totalBorrowsStable;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 expectedIndex = cl.calculateLinearInterestRateFactor(
+                reserveData.currentLiquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastLiquidityCumulativeIndex);
+        uint256 actualIndex = cl.getNormalizedIncome();
+        assertEq(actualIndex, expectedIndex);
+    }
+
+    function test__getNormalizedIncomeReturnsCorrectValueIfAlreadyLastLiquidityCumulativeIndexUpdatedF(
+        uint256 lastLiquidityCumulativeIndex,
+        uint256 currentLiquidityRate,
+        uint256 totalBorrowsStable
+    ) public {
+        if (lastLiquidityCumulativeIndex <= 1.01e27) {
+            lastLiquidityCumulativeIndex = 1.01e27;
+        }
+        if (currentLiquidityRate <= 3e25) {
+            currentLiquidityRate = 3e25;
+        }
+
+        if (totalBorrowsStable <= 1e18) {
+            totalBorrowsStable = 1e18;
+        }
+
+        lastLiquidityCumulativeIndex = bound(lastLiquidityCumulativeIndex, 1.01e27, 1.5e27);
+        currentLiquidityRate = bound(currentLiquidityRate, 3e25, 20e25);
+        totalBorrowsStable = bound(totalBorrowsStable, 1e18, 1000e18);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = lastLiquidityCumulativeIndex;
+        reserveData.currentLiquidityRate = currentLiquidityRate;
+        reserveData.totalBorrowsVariable = totalBorrowsStable;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 expectedValue = cl.calculateLinearInterestRateFactor(
+                reserveData.currentLiquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastLiquidityCumulativeIndex);
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, expectedValue);
+    }
+
+    function test__getNormalizedIncomeDoesNotUpdateLiquidityIndexWhenTotalBorrowsIsZeroF(uint256 currentLiquidityRate)
+        public
+    {
+        uint256 minLiquidityRate = 2e25;
+
+        if (currentLiquidityRate < minLiquidityRate) {
+            currentLiquidityRate = minLiquidityRate;
+        }
+
+        currentLiquidityRate = bound(currentLiquidityRate, minLiquidityRate, 20e25);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = currentLiquidityRate;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, 1e27);
+    }
+
+    function test__getNormalizedIncomeDoesNothingIfNoTimeElapsedF(
+        uint256 currentLiquidityRate,
+        uint256 totalBorrowsStable
+    ) public {
+        uint256 minCurrentLiquidityRate = 2e25;
+        uint256 minTotalBorrowsStable = 1e18;
+
+        if (currentLiquidityRate < minCurrentLiquidityRate) {
+            currentLiquidityRate = minCurrentLiquidityRate;
+        }
+
+        if (totalBorrowsStable < minTotalBorrowsStable) {
+            totalBorrowsStable = minTotalBorrowsStable;
+        }
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = currentLiquidityRate;
+        reserveData.totalBorrowsStable = totalBorrowsStable;
+        cl.setReserveData(reserveData);
+
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, 1e27);
+    }
 }

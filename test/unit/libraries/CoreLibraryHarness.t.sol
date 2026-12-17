@@ -43,4 +43,8 @@ contract CoreLibraryHarness {
     function getCurrentIndexes() public view returns (uint256, uint256) {
         return (reserveData.lastLiquidityCumulativeIndex, reserveData.lastVariableBorrowCumulativeIndex);
     }
+
+    function getNormalizedIncome() public view returns (uint256) {
+        return CoreLibrary.getNormalizedIncome(reserveData);
+    }
 }

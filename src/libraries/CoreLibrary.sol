@@ -93,7 +93,7 @@ library CoreLibrary {
      * @param _self The reserve data to update.
      */
     function updateCumulativeIndexes(ReserveData storage _self) internal {
-        uint256 totalBorrows = _self.totalBorrowsStable + _self.totalBorrowsVariable;
+        uint256 totalBorrows = getTotalBorrows(_self);
 
         if (totalBorrows > 0) {
             uint256 cumulatedLiquidityIndex =
@@ -170,5 +170,27 @@ library CoreLibrary {
         uint256 ratePerSecond = _rate / SECONDS_PER_YEAR;
 
         return ((WadRayMath.ray() + ratePerSecond).rayPow(timeDiff));
+    }
+
+    /**
+     * @notice Returns the normalized income index, including accrued liquidity interest.
+     * @dev Returns the stored index if there are no outstanding borrows; otherwise, applies linear interest.
+     * @param _self The reserve data.
+     * @return The normalized income index in RAY precision.
+     */
+    function getNormalizedIncome(ReserveData memory _self) internal view returns (uint256) {
+        uint256 totalBorrows = getTotalBorrows(_self);
+
+        if (totalBorrows <= 0) {
+            return _self.lastLiquidityCumulativeIndex;
+        }
+
+        return calculateLinearInterestRateFactor(_self.currentLiquidityRate, _self.lastUpdateTimestamp)
+            .rayMul(_self.lastLiquidityCumulativeIndex);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////////////////////////////
+    function getTotalBorrows(ReserveData memory _self) internal pure returns (uint256) {
+        return (_self.totalBorrowsStable + _self.totalBorrowsVariable);
     }
 }

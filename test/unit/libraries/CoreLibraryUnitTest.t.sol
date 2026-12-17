@@ -238,4 +238,55 @@ contract CoreLibraryUnitTest is Test {
         assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
         assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
     }
+
+    ////////////////////////////////////////
+    //getNormalizedIncome                 //
+    ////////////////////////////////////////
+    // Rate: 5%, InitialLiquidityIndex = 1e27.
+    function test__getNormalizedIncomeAfterWithInitialLiquidityIndex() public {
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = 5e25;
+        reserveData.totalBorrowsStable = 100e18;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 actualIndex = cl.getNormalizedIncome();
+        assertEq(actualIndex, 1.05e27);
+    }
+
+    // Rate: 7%, LiquidityIndex = 1.05
+    function test__getNormalizedIncomeReturnsCorrectValueIfAlreadyLastLiquidityCumulativeIndexUpdated() public {
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = 1.05e27;
+        reserveData.currentLiquidityRate = 7e25;
+        reserveData.totalBorrowsVariable = 100e18;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 expectedValue = cl.calculateLinearInterestRateFactor(
+                reserveData.currentLiquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastLiquidityCumulativeIndex);
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, expectedValue);
+    }
+
+    function test__getNormalizedIncomeDoesNotUpdateLiquidityIndexWhenTotalBorrowsIsZero() public {
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = 5e25;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, 1e27);
+    }
+
+    function test__getNormalizedIncomeDoesNothingIfNoTimeElapsed() public {
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.currentLiquidityRate = 5e25;
+        reserveData.totalBorrowsStable = 100e18;
+        cl.setReserveData(reserveData);
+
+        uint256 actualValue = cl.getNormalizedIncome();
+        assertEq(actualValue, 1e27);
+    }
 }
