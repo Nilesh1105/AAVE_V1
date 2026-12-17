@@ -84,7 +84,7 @@ library CoreLibrary {
     uint256 internal constant SECONDS_PER_YEAR = 365 days;
 
     ////////////////////////////////////////
-    //Internal & Public Functions         //
+    //Internal & Private Functions        //
     ////////////////////////////////////////
     /**
      * @notice Updates the liquidity and variable borrow cumulative indexes.

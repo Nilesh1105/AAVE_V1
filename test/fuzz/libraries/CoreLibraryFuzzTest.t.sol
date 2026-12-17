@@ -3,7 +3,7 @@
 pragma solidity ^0.8.20;
 
 import {Test} from "forge-std/Test.sol";
-import {CoreLibraryHarness} from "../../unit/libraries/CoreLibraryHarness.t.sol";
+import {CoreLibraryHarness, CoreLibrary} from "../../unit/libraries/CoreLibraryHarness.t.sol";
 import {WadRayMath} from "../../../src/libraries/WadRayMath.sol";
 
 contract CoreLibraryUnitTest is Test {
@@ -109,5 +109,196 @@ contract CoreLibraryUnitTest is Test {
         uint256 expectedFactor = (1e27 + ratePerSecond).rayPow(timeElapsed);
 
         assertEq(expectedFactor, actualFactor);
+    }
+
+    ////////////////////////////////////////
+    //updateCumulativeIndexes             //
+    ////////////////////////////////////////
+    function test__updateCumulativeIndexesWorksFineAtInitialStageF(
+        uint256 liquidityRate,
+        uint256 variableBorrowRate,
+        uint256 totalBorrowsStable,
+        uint256 totalBorrowsVariable
+    ) public {
+        uint256 minLiquidityRate = 1e25;
+        uint256 minVariableBorrowRate = minLiquidityRate + 1e25;
+        uint256 minTotalBorrowsStable = 100e18;
+        uint256 minTotalBorrowsVariable = 100e18;
+
+        if (liquidityRate < minLiquidityRate) {
+            liquidityRate = minLiquidityRate;
+        }
+
+        if (variableBorrowRate < minVariableBorrowRate) {
+            variableBorrowRate = minVariableBorrowRate;
+        }
+
+        if (totalBorrowsStable < minTotalBorrowsStable) {
+            totalBorrowsStable = minTotalBorrowsStable;
+        }
+
+        if (totalBorrowsVariable < minTotalBorrowsVariable) {
+            totalBorrowsVariable = minTotalBorrowsVariable;
+        }
+
+        liquidityRate = bound(liquidityRate, minLiquidityRate, 5e25);
+        variableBorrowRate = bound(variableBorrowRate, minVariableBorrowRate, 10e25);
+        totalBorrowsStable = bound(totalBorrowsStable, minTotalBorrowsStable, type(uint72).max);
+        totalBorrowsVariable = bound(totalBorrowsVariable, minTotalBorrowsVariable, type(uint72).max);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.totalBorrowsStable = totalBorrowsStable;
+        reserveData.totalBorrowsVariable = totalBorrowsVariable;
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = variableBorrowRate;
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        uint256 expectedLastLiquidityCumulativeIndex = cl.calculateLinearInterestRateFactor(
+                liquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastLiquidityCumulativeIndex);
+        uint256 expectedLastVariableBorrowCumulativeIndex = cl.calculateCompoundInterestRateFactor(
+                variableBorrowRate, reserveData.lastUpdateTimestamp
+            ).rayMul(reserveData.lastVariableBorrowCumulativeIndex);
+
+        cl.updateCumulativeIndexes();
+
+        (uint256 actualLastLiquidityCumulativeIndex, uint256 actualLastVariableBorrowCumulativeIndex) =
+            cl.getCurrentIndexes();
+
+        assertEq(actualLastLiquidityCumulativeIndex, expectedLastLiquidityCumulativeIndex);
+        assertEq(actualLastVariableBorrowCumulativeIndex, expectedLastVariableBorrowCumulativeIndex);
+    }
+
+    function test__updateCumulativeIndexesWorksSuccessfullyForExistingLiquidityIndexesF(
+        uint256 previousLiquidityIndex,
+        uint256 previousBorrowLiquidityIndex,
+        uint256 liquidityRate,
+        uint256 variableBorrowRate,
+        uint256 totalBorrowsStable,
+        uint256 totalBorrowsVariable
+    ) public {
+        uint256 minPreviousLiquidityIndex = 13e27;
+        uint256 minPreviousBorrowLiquidityIndex = 15e27;
+        uint256 minLiquidityRate = 5e25;
+        uint256 minVariableBorrowRate = 9e25;
+
+        if (previousLiquidityIndex < minPreviousLiquidityIndex) {
+            previousLiquidityIndex = minPreviousLiquidityIndex;
+        }
+
+        if (previousBorrowLiquidityIndex < minPreviousBorrowLiquidityIndex) {
+            previousBorrowLiquidityIndex = minPreviousBorrowLiquidityIndex;
+        }
+
+        if (liquidityRate < minLiquidityRate) {
+            liquidityRate = minLiquidityRate;
+        }
+
+        if (variableBorrowRate < minVariableBorrowRate) {
+            variableBorrowRate = minVariableBorrowRate;
+        }
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = bound(previousLiquidityIndex, minPreviousLiquidityIndex, 15e27);
+        reserveData.lastVariableBorrowCumulativeIndex =
+            bound(previousBorrowLiquidityIndex, minPreviousLiquidityIndex, 18e27);
+        reserveData.currentLiquidityRate = bound(liquidityRate, minLiquidityRate, 7e25);
+        reserveData.currentVariableBorrowRate = bound(variableBorrowRate, minLiquidityRate + 1, 14e25);
+        reserveData.totalBorrowsStable = bound(totalBorrowsStable, 1, 1000e18);
+        reserveData.totalBorrowsVariable = bound(totalBorrowsVariable, 1, 560e18);
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+        assertEq(lastLiquidityCumulativeIndex, reserveData.lastLiquidityCumulativeIndex);
+        assertEq(lastVariableBorrowCumulativeIndex, reserveData.lastVariableBorrowCumulativeIndex);
+
+        uint256 expectedcumutaledLiquidityIndex = cl.calculateLinearInterestRateFactor(
+                reserveData.currentLiquidityRate, reserveData.lastUpdateTimestamp
+            ).rayMul(lastLiquidityCumulativeIndex);
+        uint256 expectedVariableBorrowCumulativeIndex = cl.calculateCompoundInterestRateFactor(
+                reserveData.currentVariableBorrowRate, reserveData.lastUpdateTimestamp
+            ).rayMul(lastVariableBorrowCumulativeIndex);
+
+        cl.updateCumulativeIndexes();
+        (uint256 lastLiquidityCumulativeIndexAfter, uint256 lastVariableBorrowCumulativeIndexAfter) =
+            cl.getCurrentIndexes();
+
+        assertEq(expectedcumutaledLiquidityIndex, lastLiquidityCumulativeIndexAfter);
+        assertEq(expectedVariableBorrowCumulativeIndex, lastVariableBorrowCumulativeIndexAfter);
+    }
+
+    function test__updateCumulativeIndexesDoesNothingWhenTotalBorrowsIsZero(
+        uint256 liquidityRate,
+        uint256 variableBorrowRate
+    ) public {
+        uint256 minLiquidityRate = 1e25;
+        uint256 minVariableBorrowRate = 5e25;
+
+        if (liquidityRate < minLiquidityRate) {
+            liquidityRate = minLiquidityRate;
+        }
+
+        if (variableBorrowRate < minVariableBorrowRate) {
+            variableBorrowRate = minVariableBorrowRate;
+        }
+
+        liquidityRate = bound(liquidityRate, 1e25, 5e25);
+        variableBorrowRate = bound(variableBorrowRate, liquidityRate + 1e25, 15e25);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = variableBorrowRate;
+        cl.setReserveData(reserveData);
+
+        vm.warp(365 days + 1);
+        cl.updateCumulativeIndexes();
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+
+        assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
+        assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
+    }
+
+    function test__updateCumulativeIndexesDoesNothingWhenNoTimeElapsed(uint256 liquidityRate, uint256 borrowRate)
+        public
+    {
+        uint256 minLiquidityRate = 5e25;
+        uint256 minBorrowRate = 9e25;
+
+        if (liquidityRate < minLiquidityRate) {
+            liquidityRate = minLiquidityRate;
+        }
+
+        if (borrowRate < minBorrowRate) {
+            borrowRate = minBorrowRate;
+        }
+
+        liquidityRate = bound(liquidityRate, minLiquidityRate, 7e25);
+        borrowRate = bound(borrowRate, minLiquidityRate + 1e25, 18e25);
+
+        CoreLibrary.ReserveData memory reserveData = cl.updateReserveDataDefaultValues();
+        reserveData.lastLiquidityCumulativeIndex = WadRayMath.ray();
+        reserveData.lastVariableBorrowCumulativeIndex = WadRayMath.ray();
+        reserveData.currentLiquidityRate = liquidityRate;
+        reserveData.currentVariableBorrowRate = borrowRate;
+        reserveData.totalBorrowsStable = 100e18;
+        reserveData.totalBorrowsVariable = 80e18;
+
+        cl.setReserveData(reserveData);
+
+        vm.warp(1);
+        cl.updateCumulativeIndexes();
+
+        (uint256 lastLiquidityCumulativeIndex, uint256 lastVariableBorrowCumulativeIndex) = cl.getCurrentIndexes();
+
+        assertEq(lastLiquidityCumulativeIndex, WadRayMath.ray());
+        assertEq(lastVariableBorrowCumulativeIndex, WadRayMath.ray());
     }
 }
