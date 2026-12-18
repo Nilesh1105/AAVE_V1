@@ -3,6 +3,7 @@
 pragma solidity ^0.8.20;
 
 import {CoreLibrary} from "../libraries/CoreLibrary.sol";
+import {LendingPoolAddressProvider} from "../configuration/LendingPoolAddressProvider.sol";
 
 contract LendingPoolCore {
     ////////////////////////////////////////
@@ -14,10 +15,12 @@ contract LendingPoolCore {
     );
     error LendingPoolCore__ReserveHasBorrows(uint256 totalBorrows);
     error LendingPoolCore__NoReserveInList();
+    error LendingPoolCore__OnlyLendingPoolConfigurator();
 
     ////////////////////////////////////////
     //State Variables                     //
     ////////////////////////////////////////
+    LendingPoolAddressProvider private immutable i_addressProvider;
     mapping(address reserveAddress => CoreLibrary.ReserveData reserveData) internal s_reserve;
     mapping(address user => mapping(address reserve => CoreLibrary.UserReserveData userReserveData)) internal
         s_userReserveData;
@@ -28,15 +31,31 @@ contract LendingPoolCore {
     //Events                              //
     ////////////////////////////////////////
     event ReserveRemoved(address indexed reserveToRemove);
+    event ReserveInitialized(
+        address indexed reserve, address indexed aTokenAddress, address indexed interestRateStrategyAddress
+    );
 
     ////////////////////////////////////////
     //Modifiers                           //
     ////////////////////////////////////////
     modifier onlyLendingPoolConfigurator() {
+        if (msg.sender != i_addressProvider.getLendingPoolConfiguration()) {
+            revert LendingPoolCore__OnlyLendingPoolConfigurator();
+        }
         _;
     }
 
     // q - This is incomplete modifier
+
+    ////////////////////////////////////////
+    //Functions                           //
+    ////////////////////////////////////////
+    constructor(address _addressProvider) {
+        if (_addressProvider == address(0)) {
+            revert LendingPoolCore__AddressIsZero();
+        }
+        i_addressProvider = LendingPoolAddressProvider(_addressProvider);
+    }
 
     ////////////////////////////////////////
     //Internal & Private Functions        //
@@ -53,6 +72,21 @@ contract LendingPoolCore {
     ////////////////////////////////////////
     //External & Public Functions         //
     ////////////////////////////////////////
+    function initReserve(
+        address _reserve,
+        address _aTokenAddress,
+        uint256 _decimals,
+        address _interestRateStrategyAddress
+    ) external onlyLendingPoolConfigurator {
+        CoreLibrary.init(s_reserve[_reserve], _aTokenAddress, _decimals, _interestRateStrategyAddress);
+        _addReserve(_reserve);
+
+        emit ReserveInitialized(_reserve, _aTokenAddress, _interestRateStrategyAddress);
+    }
+
+    /////////////////////////////////////////////
+    //External & Public - View & Pure Functions//
+    /////////////////////////////////////////////
     function getReservesList() external view returns (address[] memory) {
         return s_reserveList;
     }
@@ -90,5 +124,13 @@ contract LendingPoolCore {
 
     function getReserveTotalBorrows(address _reserve) public view returns (uint256) {
         return CoreLibrary.getTotalBorrows(s_reserve[_reserve]);
+    }
+
+    function getReserveIsActive(address _reserve) external view returns (bool) {
+        return s_reserve[_reserve].isActive;
+    }
+
+    function getReserveIsFreezed(address _reserve) external view returns (bool) {
+        return s_reserve[_reserve].isFreezed;
     }
 }
