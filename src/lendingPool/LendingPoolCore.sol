@@ -122,6 +122,11 @@ contract LendingPoolCore {
         emit ReserveRemoved(_reserveToRemove);
     }
 
+    function getReserveNormalizedIncome(address _reserveAddress) external view returns (uint256) {
+        CoreLibrary.ReserveData memory reserve = s_reserve[_reserveAddress];
+        return CoreLibrary.getNormalizedIncome(reserve);
+    }
+
     function getReserveTotalBorrows(address _reserve) public view returns (uint256) {
         return CoreLibrary.getTotalBorrows(s_reserve[_reserve]);
     }
