@@ -19,6 +19,7 @@ contract aToken is ERC20 {
     ////////////////////////////////////////
     error aToken__AddressIsZero();
     error aToken__DecimalsAreZero();
+    error aToken__NotLendingPoolAddress();
 
     ////////////////////////////////////////
     //State Variables                     //
@@ -31,6 +32,21 @@ contract aToken is ERC20 {
 
     address private immutable i_underlyingAsset;
     uint256 private immutable i_underlyingAssetDecimals;
+
+    ////////////////////////////////////////
+    //Events                              //
+    ////////////////////////////////////////
+    event MintOnDeposit(address indexed account, uint256 amount, uint256 interestAccrued, uint256 newIndex);
+
+    ////////////////////////////////////////
+    //Modifiers                           //
+    ////////////////////////////////////////
+    modifier onlyLendingPool() {
+        if (msg.sender != address(i_lendingPool)) {
+            revert aToken__NotLendingPoolAddress();
+        }
+        _;
+    }
 
     ////////////////////////////////////////
     //Functions                           //
@@ -71,13 +87,30 @@ contract aToken is ERC20 {
     function _cumulateBalance(address _user) internal returns (uint256, uint256, uint256, uint256) {
         uint256 previousPrincipleBalance = super.balanceOf(_user);
 
-        // q - What is `previousPrincipleBalance` of user is 0?
-        // Still index of the user need to update?
         uint256 interestAccrued = balanceOf(_user) - previousPrincipleBalance;
         uint256 index = s_userIndexes[_user] = i_lendingPoolCore.getReserveNormalizedIncome(i_underlyingAsset);
+
+        // if (s_userIndexes[_user] == 0) {
+        //     s_userIndexes[_user] = index;
+
+        //     return (previousPrincipleBalance, previousPrincipleBalance, 0, index);
+        // }
+
         _mint(_user, interestAccrued);
 
         return (previousPrincipleBalance + interestAccrued, previousPrincipleBalance, interestAccrued, index);
+    }
+
+    ////////////////////////////////////////
+    //External & Public Functions         //
+    ////////////////////////////////////////
+    function mintOnDeposit(address _account, uint256 _amount) external onlyLendingPool {
+        // Cumulate balance of the user before new minting
+        (,, uint256 interestAccrued, uint256 index) = _cumulateBalance(_account);
+
+        _mint(_account, _amount);
+
+        emit MintOnDeposit(_account, _amount, interestAccrued, index);
     }
 
     //////////////////////////////////////////////
@@ -136,5 +169,9 @@ contract aToken is ERC20 {
 
     function getDecimals() external view returns (uint256) {
         return i_underlyingAssetDecimals;
+    }
+
+    function getUserIndex(address _user) external view returns (uint256) {
+        return s_userIndexes[_user];
     }
 }

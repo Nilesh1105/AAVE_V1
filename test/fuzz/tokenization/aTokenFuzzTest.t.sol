@@ -411,4 +411,90 @@ contract ATokenUnitTest is Test {
         vm.expectRevert();
         aTokenH.cumulateBalance(user);
     }
+
+    ////////////////////////////////////////
+    //mintOnDeposit                       //
+    ////////////////////////////////////////
+    // Scenario: `reserveNormalizedIncome` already grown at randomIndex & now user want to deposit his amount
+    function testFuzz__mintOnDepositMintsTokensCorrectlyForNewUser(
+        uint256 _tokensToMint,
+        uint256 _reserveNormalizedIncome
+    ) public {
+        uint256 tokensToMint = bound(_tokensToMint, 1 ether, type(uint80).max);
+        uint256 reserveNormalizedIncome = bound(_reserveNormalizedIncome, 1.05e27, 2e27);
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, tokensToMint, 0, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, tokensToMint);
+
+        assertEq(aTokenH.balanceOf(user), tokensToMint);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    // Scenario: `reserveNormalizedIncome` is at initial stage (1e27) & now user want to deposit his amount
+    function testFuzz__mintOnDepositWorksCorrectlyAtInitialStage(uint256 _tokensToDeposit) public {
+        uint256 tokensToDeposit = bound(_tokensToDeposit, 1e18, type(uint80).max);
+        uint256 reserveNormalizedIncome = 1e27;
+
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, tokensToDeposit, 0, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, tokensToDeposit);
+
+        assertEq(aTokenH.balanceOf(user), tokensToDeposit);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    // Scenario: `reserveNormalizedIncome` is "random"
+    // User index : "random" with deposits of "random" tokens.
+    function testFuzz__mintOnDepositCumulatesAccruedInterestBeforeMintingDeposit(
+        uint256 _oldDeposits,
+        uint256 _newDeposits,
+        uint256 _userIndexAtLastDeposit,
+        uint256 _reserveNormalizedIncome
+    ) public {
+        uint256 oldDeposits = bound(_oldDeposits, 1e18, type(uint80).max);
+        uint256 newDeposits = bound(_newDeposits, 1e18, type(uint80).max);
+        uint256 userIndexAtLastDeposit = bound(_userIndexAtLastDeposit, 1.01e27, 1.5e27);
+        uint256 reserveNormalizedIncome = bound(_reserveNormalizedIncome, userIndexAtLastDeposit, 5e27);
+
+        aTokenH.setUserIndex(user, userIndexAtLastDeposit);
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.mint(user, oldDeposits);
+
+        uint256 expectedCurrentBalance =
+            ((oldDeposits * reserveNormalizedIncome) + (userIndexAtLastDeposit / 2)) / userIndexAtLastDeposit;
+        uint256 expectedInterestAccrued = expectedCurrentBalance - oldDeposits;
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, newDeposits, expectedInterestAccrued, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, newDeposits);
+
+        assertEq(aTokenH.balanceOf(user), oldDeposits + expectedInterestAccrued + newDeposits);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    function testFuzz__mintOnDepositRevertsIfItIsCalledByAnyOtherContractThanLendingPool(
+        uint256 _tokensToMint,
+        uint256 _reserveNormalizedIncome,
+        uint256 _randomNumber
+    ) public {
+        uint256 tokensToMint = bound(_tokensToMint, 1e18, type(uint80).max);
+        uint256 reserveNormalizedIncome = bound(_reserveNormalizedIncome, 1.1e27, 1.5e27);
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        address randomAddress = address(uint160(uint256(keccak256(abi.encodePacked(_randomNumber)))));
+
+        vm.expectRevert(aToken.aToken__NotLendingPoolAddress.selector);
+        vm.prank(randomAddress);
+        aTokenH.mintOnDeposit(user, tokensToMint);
+    }
 }

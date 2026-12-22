@@ -372,4 +372,76 @@ contract ATokenUnitTest is Test {
         vm.expectRevert();
         aTokenH.cumulateBalance(user);
     }
+
+    ////////////////////////////////////////
+    //mintOnDeposit                       //
+    ////////////////////////////////////////
+    // Scenario: `reserveNormalizedIncome` already grown at 105e25 & now user want to deposit his amount
+    function test__mintOnDepositMintsTokensCorrectlyForNewUser() public {
+        uint256 tokensToMint = 100 ether;
+        uint256 reserveNormalizedIncome = 1.05e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, tokensToMint, 0, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, tokensToMint);
+
+        assertEq(aTokenH.balanceOf(user), 100 ether);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    // Scenario: `reserveNormalizedIncome` is at initial stage (1e27) & now user want to deposit his amount
+    function test__mintOnDepositWorksCorrectlyAtInitialStage() public {
+        uint256 tokensToDeposit = 200 ether;
+        uint256 reserveNormalizedIncome = 1e27;
+
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, tokensToDeposit, 0, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, tokensToDeposit);
+
+        assertEq(aTokenH.balanceOf(user), 200 ether);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    // Scenario: `reserveNormalizedIncome` is 1.10e27
+    // User index : 1.05e27 with deposits of 300 tokens.
+    function test__mintOnDepositCumulatesAccruedInterestBeforeMintingDeposit() public {
+        uint256 oldDeposits = 300 ether;
+        uint256 newDeposits = 200 ether;
+        uint256 userIndexAtLastDeposit = 1.05e27;
+        uint256 reserveNormalizedIncome = 1.1e27;
+
+        aTokenH.setUserIndex(user, userIndexAtLastDeposit);
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.mint(user, oldDeposits);
+
+        uint256 expectedCurrentBalance =
+            ((oldDeposits * reserveNormalizedIncome) + (userIndexAtLastDeposit / 2)) / userIndexAtLastDeposit;
+        uint256 expectedInterestAccrued = expectedCurrentBalance - oldDeposits;
+
+        vm.expectEmit(true, false, false, true, address(aTokenH));
+        emit aToken.MintOnDeposit(user, newDeposits, expectedInterestAccrued, reserveNormalizedIncome);
+
+        vm.prank(address(lendingPool));
+        aTokenH.mintOnDeposit(user, newDeposits);
+
+        assertEq(aTokenH.balanceOf(user), oldDeposits + expectedInterestAccrued + newDeposits);
+        assertEq(aTokenH.getUserIndex(user), reserveNormalizedIncome);
+    }
+
+    function test__mintOnDepositRevertsIfItIsCalledByAnyOtherContractThanLendingPool() public {
+        uint256 tokensToMint = 100 ether;
+        uint256 reserveNormalizedIncome = 1.05e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+
+        vm.expectRevert(aToken.aToken__NotLendingPoolAddress.selector);
+        vm.prank(makeAddr("randomAddress"));
+        aTokenH.mintOnDeposit(user, tokensToMint);
+    }
 }
