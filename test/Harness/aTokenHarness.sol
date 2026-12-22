@@ -24,4 +24,8 @@ contract aTokenHarness is aToken {
     function mint(address user, uint256 amount) public {
         _mint(user, amount);
     }
+
+    function cumulateBalance(address _user) external returns (uint256, uint256, uint256, uint256) {
+        return _cumulateBalance(_user);
+    }
 }

@@ -20,8 +20,6 @@ contract ATokenUnitTest is Test {
     uint256 public underlyingAssetDecimals;
 
     address public owner = makeAddr("owner");
-    address public lpOne = makeAddr("lpOne");
-    address public bOne = makeAddr("bOne");
     address public user = makeAddr("user");
 
     function setUp() public {
@@ -279,5 +277,99 @@ contract ATokenUnitTest is Test {
         uint256 currentSupply = aTokenH.totalSupply();
 
         assertEq(currentSupply, 1500 ether);
+    }
+
+    ////////////////////////////////////////
+    //_cumulateBalance                    //
+    ////////////////////////////////////////
+    function test__cumulateBalanceReturnsAllValuesCorrectlyWhenUserEntersAtInitialStage() public {
+        uint256 userInitialBalance = 100 ether;
+        uint256 reserveNormalizedIncome = 1.05e27;
+        uint256 userIndex = 1e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.setUserIndex(user, userIndex);
+        aTokenH.mint(user, userInitialBalance);
+
+        (uint256 currentBalance, uint256 previousPrincipleBalance, uint256 interestAccrued, uint256 currentUserIndex) =
+            aTokenH.cumulateBalance(user);
+
+        assertEq(currentBalance, 105 ether);
+        assertEq(previousPrincipleBalance, 100 ether);
+        assertEq(interestAccrued, 5 ether);
+        assertEq(currentUserIndex, 1.05e27);
+    }
+
+    function test__cumulateBalanceReturnsAllValuesCorrectlyWhenUserEntersAfterSomeTime() public {
+        uint256 userInitialBalance = 200 ether;
+        uint256 reserveNormalizedIncome = 1.1e27;
+        uint256 userIndex = 1.05e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.setUserIndex(user, userIndex);
+        aTokenH.mint(user, userInitialBalance);
+
+        uint256 expectedCurrentBalance = (userInitialBalance * reserveNormalizedIncome) / userIndex;
+        uint256 expectedInterestAccrued = expectedCurrentBalance - userInitialBalance;
+
+        (
+            uint256 actualCurrentBalance,
+            uint256 previousPrincipleBalance,
+            uint256 actualInterestAccrued,
+            uint256 currentUserIndex
+        ) = aTokenH.cumulateBalance(user);
+
+        assertApproxEqAbs(actualCurrentBalance, expectedCurrentBalance, 1);
+        assertEq(previousPrincipleBalance, 200 ether);
+        assertApproxEqAbs(actualInterestAccrued, expectedInterestAccrued, 1);
+        assertEq(currentUserIndex, 1.1e27);
+    }
+
+    function test__cumulateBalanceDoesNotUpdateValuesIfUserBalanceIsZero() public {
+        uint256 userInitialBalance = 0 ether;
+        uint256 reserveNormalizedIncome = 1.1e27;
+        uint256 userIndex = 1.05e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.setUserIndex(user, userIndex);
+        aTokenH.mint(user, userInitialBalance);
+
+        (
+            uint256 actualCurrentBalance,
+            uint256 previousPrincipleBalance,
+            uint256 actualInterestAccrued,
+            uint256 currentUserIndex
+        ) = aTokenH.cumulateBalance(user);
+
+        assertEq(actualCurrentBalance, 0);
+        assertEq(previousPrincipleBalance, 0);
+        assertEq(actualInterestAccrued, 0);
+        assertEq(currentUserIndex, 1.1e27);
+    }
+
+    function test__cumulateBalanceDoesNoUpdatesIfReserveNormalizedIncomeDoesNotChanged() public {
+        uint256 userInitialBalance = 150 ether;
+        uint256 reserveNormalizedIncome = 1.06e27;
+        uint256 userIndex = 1.06e27;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.setUserIndex(user, userIndex);
+        aTokenH.mint(user, userInitialBalance);
+
+        (uint256 currentBalance, uint256 previousPrincipleBalance, uint256 interestAccrued, uint256 currentUserIndex) =
+            aTokenH.cumulateBalance(user);
+
+        assertEq(currentBalance, 150 ether);
+        assertEq(previousPrincipleBalance, 150 ether);
+        assertEq(interestAccrued, 0 ether);
+        assertEq(currentUserIndex, 1.06e27);
+    }
+
+    function test__cumulateBalanceRevertsIfUserIndexIsZero() public {
+        uint256 userInitialBalance = 100 ether;
+        uint256 reserveNormalizedIncome = 1.05e27;
+        uint256 userIndex;
+        lendingPoolCore.setReserveNormalizedIncome(address(underlyingAsset), reserveNormalizedIncome);
+        aTokenH.setUserIndex(user, userIndex);
+        aTokenH.mint(user, userInitialBalance);
+
+        vm.expectRevert();
+        aTokenH.cumulateBalance(user);
     }
 }
